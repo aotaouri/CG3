@@ -15,6 +15,7 @@
 #include <sstream>
 #include <wrl.h>
 #include <xaudio2.h>
+#include <vector>
 #include "externals/DirectXTex/DirectXTex.h"
 #include <dinput.h>
 #include "engine/3d/DebugCamera.h"
@@ -921,8 +922,15 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	input = new Input();
 	input->Initialize(winApp);
 
-	Sprite* sprite = new Sprite();
-	sprite->Initialize(spriteCommon);
+	std::vector<Sprite*> sprites;
+	for (uint32_t i = 0; i < 5; ++i) {
+		Sprite* sprite = new Sprite();
+		sprite->Initialize(spriteCommon);
+		// 重ならないように、位置と大きさを変える
+		sprite->SetPosition({ 20.0f + i * 240.0f, 100.0f });
+		sprite->SetSize({ 200.0f, 200.0f });
+		sprites.push_back(sprite);
+	}
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
@@ -1581,7 +1589,37 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		Matrix4x4 worldViewProjectionMatrixSprite = Multiply(worldMatrixSprite, Multiply(viewMatrixSprite, projectionMatrixSprite));
 		*transformationMatrixDataSprite = worldViewProjectionMatrixSprite;
 
-		sprite->Update();
+		// 全スプライトの更新
+		for (Sprite* sprite : sprites) {
+			// 現在の座標を変数で受ける
+			Vector2 position = sprite->GetPosition();
+			position += Vector2{ 0.1f, 0.1f };
+			sprite->SetPosition(position);
+
+			// 角度を変化させるテスト
+			float rotation = sprite->GetRotation();
+			rotation += 0.01f;
+			sprite->SetRotation(rotation);
+
+			// 色を変化させるテスト
+			Vector4 color = sprite->GetColor();
+			color.x += 0.01f;
+			if (color.x > 1.0f) {
+				color.x -= 1.0f;
+			}
+			sprite->SetColor(color);
+
+			// サイズを変化させるテスト(上で作った一部のコードがあれば、そのまま入れる)
+			Vector2 size = sprite->GetSize();
+			size.x += 2.0f;
+			size.y += 2.0f;
+			if (size.x > 400.0f) {
+				size = { 200.0f, 200.0f };
+			}
+			sprite->SetSize(size);
+
+			sprite->Update();
+		}
 
 		Matrix4x4 uvTransformMatrix = MakeScaleMatrix(uvTransformSprite.scale);
 		uvTransformMatrix = Multiply(uvTransformMatrix, MakeRotateZMatrix(uvTransformSprite.rotate.z));
@@ -1681,9 +1719,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 #endif
 		dxCommon->PreDraw();
 
-		// Spriteの描画準備。Spriteの描画に共通のグラフィックスコマンドを積む
-		spriteCommon->CommonDrawSettings();
-
 		//RootSignatureを設定。PSOに設定しているけど別途設定が必要
 		commandList->SetGraphicsRootSignature(rootSignature.Get());
 		commandList->SetPipelineState(graphicsPipelineState.Get()); //PSOを設定
@@ -1708,8 +1743,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
 
 		// === 2. Spriteの描画 ===
-		spriteCommon->CommonDrawSettings();   // Sprite用の共通設定(1683行目のものはここへ移動)
-		sprite->Draw();
+		spriteCommon->CommonDrawSettings();
+		for (Sprite* sprite : sprites) {
+			sprite->Draw();
+		}
 
 		// === 3. 3Dモデルの描画 ===
 // モデル用の頂点バッファをセット
@@ -1751,8 +1788,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//入力解放
 	delete input;
 
-	//スプライトの解放
-	delete sprite;
+	for (Sprite* sprite : sprites) {
+		delete sprite;
+	}
+	sprites.clear();
 
 	//スプライト共通部の解放
 	delete spriteCommon;

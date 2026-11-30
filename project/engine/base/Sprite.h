@@ -44,6 +44,17 @@ public:
 	//描画
 	void Draw();
 
+	// getter
+	const Vector2& GetPosition() const { return position; }
+	float GetRotation() const { return rotation; }
+	const Vector4& GetColor() const { return materialData->color; }
+	const Vector2& GetSize() const { return size; }
+	// setter
+	void SetPosition(const Vector2& position) { this->position = position; }
+	void SetRotation(float rotation) { this->rotation = rotation; }
+	void SetColor(const Vector4& color) { materialData->color = color; }
+	void SetSize(const Vector2& size) { this->size = size; }
+
 private:
 
 	// 頂点データ作成
@@ -70,6 +81,13 @@ private:
 	// バッファリソースの使い道を補足するバッファビュー
 	D3D12_VERTEX_BUFFER_VIEW vertexBufferView{};
 	D3D12_INDEX_BUFFER_VIEW indexBufferView{};
+
+	// 座標
+	Vector2 position = { 0.0f, 0.0f };
+	// 回転角(単位はradian)
+	float rotation = 0.0f;
+	// サイズ
+	Vector2 size = { 640.0f, 360.0f };
 
 };
 

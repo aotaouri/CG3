@@ -17,6 +17,13 @@ struct Vector2
     float x, y;
 };
 
+inline Vector2& operator+=(Vector2& a, const Vector2& b)
+{
+	a.x += b.x;
+	a.y += b.y;
+	return a;
+}
+
 inline Vector3 operator*(const Vector3& v, float s)
 {
     return { v.x * s, v.y * s, v.z * s };

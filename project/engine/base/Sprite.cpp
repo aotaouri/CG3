@@ -22,16 +22,20 @@ void Sprite::Initialize(SpriteCommon* spriteCommon)
 void Sprite::Update()
 {
 	// 頂点リソースにデータを書き込む(4点分)
-	vertexData[0].position = { 0.0f, 360.0f, 0.0f, 1.0f }; // 左下
+	// 左下
+	vertexData[0].position = { 0.0f, 1.0f, 0.0f, 1.0f };
 	vertexData[0].texcoord = { 0.0f, 1.0f };
 	vertexData[0].normal = { 0.0f, 0.0f, -1.0f };
-	vertexData[1].position = { 0.0f, 0.0f, 0.0f, 1.0f };   // 左上
+	// 左上
+	vertexData[1].position = { 0.0f, 0.0f, 0.0f, 1.0f };
 	vertexData[1].texcoord = { 0.0f, 0.0f };
 	vertexData[1].normal = { 0.0f, 0.0f, -1.0f };
-	vertexData[2].position = { 640.0f, 360.0f, 0.0f, 1.0f }; // 右下
+	// 右下
+	vertexData[2].position = { 1.0f, 1.0f, 0.0f, 1.0f };
 	vertexData[2].texcoord = { 1.0f, 1.0f };
 	vertexData[2].normal = { 0.0f, 0.0f, -1.0f };
-	vertexData[3].position = { 640.0f, 0.0f, 0.0f, 1.0f };   // 右上
+	// 右上
+	vertexData[3].position = { 1.0f, 0.0f, 0.0f, 1.0f };
 	vertexData[3].texcoord = { 1.0f, 0.0f };
 	vertexData[3].normal = { 0.0f, 0.0f, -1.0f };
 
@@ -40,9 +44,9 @@ void Sprite::Update()
 	indexData[3] = 1; indexData[4] = 3; indexData[5] = 2;
 
 	// Transform情報を作る(Transform構造体はmain.cpp側にあるので、同じ内容をVector3で持つ)
-	Vector3 scale{ 1.0f, 1.0f, 1.0f };
-	Vector3 rotate{ 0.0f, 0.0f, 0.0f };
-	Vector3 translate{ 0.0f, 0.0f, 0.0f };
+	Vector3 scale{ size.x, size.y, 1.0f };
+	Vector3 rotate{ 0.0f, 0.0f, rotation};
+	Vector3 translate{ position.x, position.y, 0.0f };
 
 	// TransformからWorldMatrixを作る
 	Matrix4x4 worldMatrix = MakeAffineMatrix(scale, rotate, translate);
@@ -79,7 +83,7 @@ void Sprite::Draw()
 	commandList->SetGraphicsRootDescriptorTable(2, srvHandle);
 
 	// 描画!(DrawCall/ドローコール)
-	//commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
+	commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
 }
 
 void Sprite::CreateVertexData()
