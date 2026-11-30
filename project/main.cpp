@@ -44,16 +44,6 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg
 
 #endif
 
-struct Vector2
-{
-	float x, y;
-};
-
-struct Vector4
-{
-	float x, y, z, w;
-};
-
 struct Matrix3x3
 {
 	float m[3][3];
@@ -932,7 +922,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	input->Initialize(winApp);
 
 	Sprite* sprite = new Sprite();
-	sprite->Initialize();
+	sprite->Initialize(spriteCommon);
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
@@ -1591,6 +1581,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		Matrix4x4 worldViewProjectionMatrixSprite = Multiply(worldMatrixSprite, Multiply(viewMatrixSprite, projectionMatrixSprite));
 		*transformationMatrixDataSprite = worldViewProjectionMatrixSprite;
 
+		sprite->Update();
+
 		Matrix4x4 uvTransformMatrix = MakeScaleMatrix(uvTransformSprite.scale);
 		uvTransformMatrix = Multiply(uvTransformMatrix, MakeRotateZMatrix(uvTransformSprite.rotate.z));
 		uvTransformMatrix = Multiply(uvTransformMatrix, MakeTranslateMatrix(uvTransformSprite.translate));
@@ -1716,13 +1708,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
 
 		// === 2. Spriteの描画 ===
-		commandList->IASetVertexBuffers(0, 1, &vertexBufferViewSprite);
-		//スプライト用マテリアルを設定
-		commandList->SetGraphicsRootConstantBufferView(0, materialResourceSprite->GetGPUVirtualAddress());
-		// スプライト用行列
-		commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResourceSprite->GetGPUVirtualAddress());
-		// 描画
-		//commandList->DrawInstanced(6, 1, 0, 0);
+		spriteCommon->CommonDrawSettings();   // Sprite用の共通設定(1683行目のものはここへ移動)
+		sprite->Draw();
 
 		// === 3. 3Dモデルの描画 ===
 // モデル用の頂点バッファをセット
@@ -1763,6 +1750,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	//入力解放
 	delete input;
+
+	//スプライトの解放
+	delete sprite;
 
 	//スプライト共通部の解放
 	delete spriteCommon;
