@@ -6,6 +6,9 @@
 #include <dxgi1_6.h>
 #include <cassert>
 #include <format>
+#include <numbers>
+#include <algorithm> 
+#include <cmath>  
 #include <dxgidebug.h>
 #include <dxcapi.h>
 #include <fstream>
@@ -20,6 +23,8 @@
 #include "engine/base/WinApp.h"
 #include "engine/base/DirectXCommon.h"
 #include "engine/base/D3DResourceLeakChecker.h"
+#include "engine/base/SpriteCommon.h"
+#include "engine/base/Sprite.h"
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"dxguid.lib")
@@ -71,13 +76,15 @@ struct VertexData
 struct Material {
 	Vector4 color;
 	int32_t enableLighting;
-	float padding[3];
+	float shininess;
+	float padding[2];
 	Matrix4x4 uvTransform;
 };
 
 struct TransformationMatrix {
 	Matrix4x4 WVP;
 	Matrix4x4 World;
+	Matrix4x4 WorldInverseTranspose;
 };
 
 struct DirectionalLight
@@ -85,6 +92,27 @@ struct DirectionalLight
 	Vector4 color;
 	Vector3 direction;
 	float intensity;
+};
+
+struct PointLight {
+	Vector4 color;     // ライトの色
+	Vector3 position;  // ライトの位置
+	float intensity;   // 輝度
+	float radius;      // ライトの届く最大距離
+	float decay;       // 減衰率
+	float padding[2];  // 16バイト境界合わせ
+};
+
+struct SpotLight {
+	Vector4 color;            // ライトの色
+	Vector3 position;         // ライトの位置
+	float intensity;          // 輝度
+	Vector3 direction;        // スポットライトの方向
+	float distance;           // ライトの届く最大距離
+	float decay;              // 減衰率
+	float cosAngle;           // スポットライトの余弦
+	float cosFalloffStart;    // Falloff開始角度の余弦
+	float padding;            // 16バイト境界合わせ
 };
 
 Transform uvTransformSprite
@@ -153,6 +181,11 @@ struct SoundData
 	BYTE* pBuffer;
 	//バッファのサイズ
 	unsigned int bufferSize;
+};
+
+struct CameraForGPU
+{
+	Vector3 worldPosition;
 };
 
 std::wstring ConvertString(const std::string& str) {
@@ -452,6 +485,15 @@ Matrix4x4 Inverse(const Matrix4x4& m) {
 	return result;
 }
 
+Matrix4x4 Transpose(const Matrix4x4& m) {
+	Matrix4x4 result{};
+	for (int i = 0; i < 4; ++i) {
+		for (int j = 0; j < 4; ++j) {
+			result.m[i][j] = m.m[j][i];
+		}
+	}
+	return result;
+}
 
 DirectX::ScratchImage LoadTexure(const std::string& filePath)
 {
@@ -799,9 +841,15 @@ void SoundPlayWave(IXAudio2* xAudio2, const SoundData& soundData)
 }
 
 //Transform変数を作る
-Transform transform{ { 1.0f,1.0f,1.0f },{ 0.0f,0.0f,0.0f },{ 0.0f,0.0f,0.0f } };
+Transform transform{ { 1.0f,1.0f,1.0f },{ 0.0f,1.5708f,0.0f },{ 0.0f,1.5f,0.0f } };
 
-Transform cameraTransorm{ { 1.0f,1.0f,1.0f },{ 0.0f,0.0f,0.0f },{ 0.0f,0.0f,-5.0f } };
+Transform cameraTransorm{ { 1.0f,1.0f,1.0f },{ 0.45f,0.0f,0.0f },{ 0.0f,3.5f,-7.5f } };
+
+
+float camDistance = 16.2f;   // 球からの距離
+float camPitch = 0.157f;  // 9度(rad)
+float camYaw = 0.0f;
+Vector3 camTarget = { 0.0f, 1.5f, 0.0f }; // 注視点
 
 // Windowsアプリでのエントリーポイント(main関数)
 int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
@@ -837,20 +885,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//クライアント領域をもとに実際のサイズにwrcを変更してもらう
 	AdjustWindowRect(&wrc, WS_OVERLAPPEDWINDOW, false);
 
-	//ウインドウの生成
-	HWND hwnd = CreateWindow(
-		wc.lpszClassName,        // 利用するクラス名
-		L"CG2",                  // タイトルバーの文字
-		WS_OVERLAPPEDWINDOW,     // よく見るウインドウスタイル
-		CW_USEDEFAULT,           // 表示X座標
-		CW_USEDEFAULT,           // 表示Y座標
-		wrc.right - wrc.left,    // ウインドウ横幅
-		wrc.bottom - wrc.top,    // ウインドウ縦幅
-		nullptr,                 // 親ウインドウハンドル
-		nullptr,                 // メニューハンドル
-		wc.hInstance,            // インスタントハンドル
-		nullptr);                // オプション
-
 	//ポインタ
 	WinApp* winApp = nullptr;
 
@@ -864,49 +898,12 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	dxCommon = new DirectXCommon();
 	dxCommon->Initialize(winApp);
 
-	//Microsoft::WRL::ComPtr<ID3D12Debug1> debugController = nullptr;
-	//Microsoft::WRL::ComPtr<IDXGIAdapter4> useAdapter = nullptr;
-	//Microsoft::WRL::ComPtr<ID3D12Device> device = nullptr;
-	//Microsoft::WRL::ComPtr<ID3D12InfoQueue> infoQueue = nullptr;
-	//Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList = nullptr;
+	SpriteCommon* spriteCommon = nullptr;
+	// スプライト共通部の初期化
+	spriteCommon = new SpriteCommon;
+	spriteCommon->Initialize(dxCommon);
 
-	//if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
-	//{
-	//	//デバックレイヤーを有効化する
-	//	debugController->EnableDebugLayer();
-	//	//さらにGPU側でもチェックを行うようにする
-	//	debugController->SetEnableGPUBasedValidation(TRUE);
-	//}
 
-	////DXGIファクトリーの生成
-	//Microsoft::WRL::ComPtr<IDXGIFactory7> dxgiFactory = nullptr;
-	////HRESULTはWindows系のエラーコードであり、
-	////関数が成功したかどうかをSUCCEEDEDマクロで判定できる
-	//HRESULT hr = CreateDXGIFactory(IID_PPV_ARGS(&dxgiFactory));
-
-	////初期化の根本的な部分でエラーが出た場合はプログラムが間違っているか、どうにもできない場合が多いのでassertにしておく
-	//assert(SUCCEEDED(hr));
-
-	////良い順にアダプタを頼む
-	//for (UINT i = 0; dxgiFactory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&useAdapter)) != DXGI_ERROR_NOT_FOUND; ++i)
-	//{
-	//	//アダプターの情報を取得する
-	//	DXGI_ADAPTER_DESC3 adapterDesc{};
-	//	hr = useAdapter->GetDesc3(&adapterDesc);
-	//	assert(SUCCEEDED(hr));//取得できないのは一大事
-	//	//ソフトウェアアダプタでなければ採用!
-	//	if (!(adapterDesc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE))
-	//	{
-	//		//採用したアダプタの情報をログに出力。wstringの方なので注意
-	//		Log(ConvertString(std::format(L"Use Adapter:{}\n", adapterDesc.Description)));
-	//		break;
-	//	}
-
-	//	useAdapter = nullptr;//ソフトウェアアダプタの場合は見なかったことにする
-
-	//}
-	////適切なアダプタが見つからなかったので起動できない
-	//assert(useAdapter != nullptr);
 
 	HRESULT hr = S_OK;
 
@@ -934,6 +931,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	input = new Input();
 	input->Initialize(winApp);
 
+	Sprite* sprite = new Sprite();
+	sprite->Initialize();
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
@@ -999,6 +998,39 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//SRVを生成
 	device->CreateShaderResourceView(textureResource2.Get(), &srvDesc2, textureSrvHandleCPU2);
 
+	// 地面テクスチャ
+	DirectX::ScratchImage mipImage3 = DirectXCommon::LoadTexture("resources/grass.png");
+	const DirectX::TexMetadata& metadata3 = mipImage3.GetMetadata();
+	Microsoft::WRL::ComPtr<ID3D12Resource> textureResource3 = dxCommon->CreateTextureResource(metadata3);
+	dxCommon->UploadTextureData(textureResource3, mipImage3);
+
+	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc3{};
+	srvDesc3.Format = metadata3.format;
+	srvDesc3.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	srvDesc3.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+	srvDesc3.Texture2D.MipLevels = UINT(metadata3.mipLevels);
+
+	D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU3 = GetCPUDescriptorHandle(dxCommon->GetSrvDescriptorHeap(), descriptorSizeSRV, 3);
+	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU3 = GetGPUDescriptorHandle(dxCommon->GetSrvDescriptorHeap(), descriptorSizeSRV, 3);
+	device->CreateShaderResourceView(textureResource3.Get(), &srvDesc3, textureSrvHandleCPU3);
+
+	// 地面用マテリアル
+	Microsoft::WRL::ComPtr<ID3D12Resource> groundMaterialResource = dxCommon->CreateBufferResource(sizeof(Material));
+	Material* groundMaterialData = nullptr;
+	groundMaterialResource->Map(0, nullptr, reinterpret_cast<void**>(&groundMaterialData));
+	groundMaterialData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+	groundMaterialData->enableLighting = true;
+	groundMaterialData->shininess = 20.0f;
+	// UVを繰り返して草の粒を細かくする(grass.pngはシームレスなタイル)
+	groundMaterialData->uvTransform = MakeScaleMatrix({ 4.0f, 4.0f, 1.0f });
+
+	// 地面用の行列
+	Microsoft::WRL::ComPtr<ID3D12Resource> groundWvpResource = dxCommon->CreateBufferResource(sizeof(TransformationMatrix));
+	TransformationMatrix* groundWvpData = nullptr;
+	groundWvpResource->Map(0, nullptr, reinterpret_cast<void**>(&groundWvpData));
+	Transform groundTransform{ { 1.0f,1.0f,1.0f },{ 0.0f,3.14159f,0.0f },{ 0.0f,0.0f,0.0f } };
+
+
 	//RootSignature作成
 	D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
 	descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
@@ -1010,7 +1042,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	descriptorRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND; //Offsetを自動計算
 
 	//RootParameter作成。複数設定できるので配列。今回は1つだけなので長さ1の配列
-	D3D12_ROOT_PARAMETER rootParameters[4] = {};
+	D3D12_ROOT_PARAMETER rootParameters[7] = {};
 	rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; //CBVを使う
 	rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; //PixelShaderで使う
 	rootParameters[0].Descriptor.ShaderRegister = 0;  //レジスタ番号0とバインド
@@ -1024,6 +1056,15 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	rootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;  //CBVを使う
 	rootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL; //PixelShdaderで使う
 	rootParameters[3].Descriptor.ShaderRegister = 1; //レジスタ番号1を使う
+	rootParameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	rootParameters[4].Descriptor.ShaderRegister = 2;
+	rootParameters[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameters[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	rootParameters[5].Descriptor.ShaderRegister = 3;
+	rootParameters[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	rootParameters[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	rootParameters[6].Descriptor.ShaderRegister = 4; // b4
 
 	descriptionRootSignature.pParameters = rootParameters;//ルートパラメーター配列へのポインタ
 	descriptionRootSignature.NumParameters = _countof(rootParameters); //配列の長さ
@@ -1076,6 +1117,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	//単位行列を書き込んでいく
 	wvpData->WVP = MakeIdentity4x4();
 	wvpData->World = MakeIdentity4x4();
+	wvpData->WorldInverseTranspose = MakeIdentity4x4();
 
 	D3D12_STATIC_SAMPLER_DESC staticSamplers[1] = {};
 	staticSamplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR; //バイリニアフィルタ
@@ -1325,7 +1367,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 1339行目(順番は scale, rotate, translate)
 	Transform transformSprite{ { 0.47f, 0.75f, 1.0f },{ 0.0f, 0.0f, 0.0f },{ 500.0f, 340.0f, 0.0f } };
 
-	const uint32_t kSubdivision = 6;
+	const uint32_t kSubdivision = 32;
 	const uint32_t kNumSphereVertices = kSubdivision * kSubdivision * 6; // 216頂点
 
 	// 216頂点分のリソースを確保
@@ -1415,7 +1457,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 初期値を設定
 	directionalLightData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
 	directionalLightData->direction = { 0.0f, -1.0f, 0.0f }; // 真下に向かう光
-	directionalLightData->intensity = 1.0f;                  // 輝度1.0
+	directionalLightData->intensity = 0.0f;                  // 輝度1.0
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> indexResourceSprite = dxCommon->CreateBufferResource(sizeof(uint32_t) * 6);
 
@@ -1434,7 +1476,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	indexDataSprite[3] = 1; indexDataSprite[4] = 3; indexDataSprite[5] = 2;
 
 	// --- モデル用リソースを独立した変数で保持する ---
-	ModelData modelData = LoadObjFile("resources", "plane.obj");
+	ModelData modelData = LoadObjFile("resources", "terrain.obj");
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> vertexResourceModel = dxCommon->CreateBufferResource(sizeof(VertexData) * modelData.vertices.size());
 
@@ -1460,6 +1502,38 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
 
+	materialData->shininess = 50.0f;         // 球・モデル用
+	materialDataSprite->shininess = 50.0f;   // Spriteは未使用だが一応
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> cameraResource = dxCommon->CreateBufferResource(sizeof(CameraForGPU));
+	CameraForGPU* cameraData = nullptr;
+	cameraResource->Map(0, nullptr, reinterpret_cast<void**>(&cameraData));
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> pointLightResource = dxCommon->CreateBufferResource(sizeof(PointLight));
+	PointLight* pointLightData = nullptr;
+	pointLightResource->Map(0, nullptr, reinterpret_cast<void**>(&pointLightData));
+	pointLightData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+	pointLightData->position = { 0.0f, 2.0f, -2.0f };   // 球(原点)の手前上方
+	pointLightData->intensity = 0.0f;
+	pointLightData->radius = 10.0f;   // 10ユニットより遠くは光が届かない
+	pointLightData->decay = 2.0f;     // 大きいほど急に暗くなる
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> spotLightResource = dxCommon->CreateBufferResource(sizeof(SpotLight));
+	SpotLight* spotLightData = nullptr;
+	spotLightResource->Map(0, nullptr, reinterpret_cast<void**>(&spotLightData));
+	spotLightData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+	spotLightData->position = { 2.0f, 1.25f, 0.0f };
+	spotLightData->distance = 7.0f;
+	{
+		Vector3 d = { -1.0f, -1.0f, 0.0f };
+		float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+		spotLightData->direction = { d.x / len, d.y / len, d.z / len };
+	}
+	spotLightData->intensity = 4.0f;
+	spotLightData->decay = 2.0f;
+	spotLightData->cosAngle = std::cos(std::numbers::pi_v<float> / 3.0f);
+	spotLightData->cosFalloffStart = std::cos(std::numbers::pi_v<float> / 4.0f);
+
 	// WinMain 関数内（ループ手前）
 	DebugCamera debugCamera;
 	debugCamera.Initialize();
@@ -1478,13 +1552,22 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			break;
 		}
 
+		// ループ内、cameraMatrix を作る前
+		cameraTransorm.rotate = { camPitch, camYaw, 0.0f };
+		cameraTransorm.translate = {
+			camTarget.x - camDistance * std::cos(camPitch) * std::sin(camYaw),
+			camTarget.y + camDistance * std::sin(camPitch),
+			camTarget.z - camDistance * std::cos(camPitch) * std::cos(camYaw)
+		};
+
 		//ゲームの処理
 		//transform.rotate.y += 0.03f;
 		Matrix4x4 worldMatrix = MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
 		Matrix4x4 cameraMatrix = MakeAffineMatrix(cameraTransorm.scale, cameraTransorm.rotate, cameraTransorm.translate);
+		cameraData->worldPosition = cameraTransorm.translate;
 		Matrix4x4 viewMatrix = Inverse(cameraMatrix);
 		Matrix4x4 projectionMatrix = MakePerspectiveFovMatrix(
-			0.45f,
+			0.9f,
 			float(kClientWidth) / float(kClientHeight),
 			0.1f,
 			100.0f);
@@ -1494,6 +1577,12 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		wvpData->WVP = worldViewProjectionMatrix;
 		wvpData->World = worldMatrix;
+		wvpData->WorldInverseTranspose = Transpose(Inverse(worldMatrix));
+
+		Matrix4x4 groundWorld = MakeAffineMatrix(groundTransform.scale, groundTransform.rotate, groundTransform.translate);
+		groundWvpData->WVP = Multiply(groundWorld, Multiply(viewMatrix, projectionMatrix));
+		groundWvpData->World = groundWorld;
+		groundWvpData->WorldInverseTranspose = Transpose(Inverse(groundWorld));
 
 		//Sprite用のWorldViewProjectionMatrixを作る
 		Matrix4x4 worldMatrixSprite = MakeAffineMatrix(transformSprite.scale, transformSprite.rotate, transformSprite.translate);
@@ -1533,7 +1622,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		ImGui::Begin("Settings");
 
 		// --- モデル ---
+		ImGui::DragFloat3("BallTranslate", &transform.translate.x, 0.05f);
 		ImGui::SliderAngle("RotateY", &transform.rotate.y);
+		ImGui::SliderAngle("RotateZ", &transform.rotate.z);
+		ImGui::DragFloat3("Scale", &transform.scale.x, 0.01f, 0.1f, 5.0f);
 		ImGui::ColorEdit4("color", &materialData->color.x);
 		bool enableLighting = (materialData->enableLighting != 0);
 		if (ImGui::Checkbox("enableLighting", &enableLighting)) {
@@ -1542,6 +1634,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		// --- スプライト ---
 		ImGui::DragFloat3("TranslateSprite", &transformSprite.translate.x, 1.0f);
+		ImGui::DragFloat("CamDistance", &camDistance, 0.05f, 1.0f, 50.0f);
+		ImGui::SliderAngle("CamPitch", &camPitch, -10.0f, 80.0f);
+		ImGui::SliderAngle("CamYaw", &camYaw);
 		ImGui::ColorEdit4("colorSprite", &materialDataSprite->color.x);
 
 		// --- テクスチャ ---
@@ -1551,6 +1646,17 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		ImGui::ColorEdit4("LightColor", &directionalLightData->color.x);
 		ImGui::SliderFloat3("LightDirection", &directionalLightData->direction.x, -1.0f, 1.0f);
 		ImGui::DragFloat("Intensity", &directionalLightData->intensity, 0.01f, 0.0f, 10.0f);
+		ImGui::DragFloat3("PointLightPos", &pointLightData->position.x, 0.1f);
+		ImGui::DragFloat("PointLightIntensity", &pointLightData->intensity, 0.01f, 0.0f, 10.0f);
+		ImGui::DragFloat("PointLightRadius", &pointLightData->radius, 0.1f, 0.1f, 100.0f);
+		ImGui::DragFloat("PointLightDecay", &pointLightData->decay, 0.01f, 0.1f, 10.0f);
+		ImGui::DragFloat3("SpotLightPos", &spotLightData->position.x, 0.1f);
+		ImGui::DragFloat3("SpotLightDir", &spotLightData->direction.x, 0.01f);
+		ImGui::DragFloat("SpotLightIntensity", &spotLightData->intensity, 0.01f, 0.0f, 10.0f);
+		ImGui::DragFloat("SpotLightDistance", &spotLightData->distance, 0.1f, 0.1f, 100.0f);
+		ImGui::DragFloat("SpotLightDecay", &spotLightData->decay, 0.01f, 0.1f, 10.0f);
+		ImGui::DragFloat("SpotLightCosAngle", &spotLightData->cosAngle, 0.01f, -1.0f, 1.0f);
+		ImGui::DragFloat("SpotLightCosFalloffStart", &spotLightData->cosFalloffStart, 0.01f, -1.0f, 1.0f);
 
 		// --- UV ---
 		ImGui::DragFloat2("UVTranslate", &uvTransformSprite.translate.x, 0.01f, -10.0f, 10.0f);
@@ -1558,6 +1664,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		ImGui::SliderAngle("UVRotate", &uvTransformSprite.rotate.z);
 
 		ImGui::End();
+
+		// cosFalloffStart は cosAngle より大きく(=角度が小さく)、かつ1.0f未満にする
+		const float kEpsilon = 0.001f;
+		spotLightData->cosAngle = std::clamp(spotLightData->cosAngle, -1.0f, 1.0f - 2.0f * kEpsilon);
+		spotLightData->cosFalloffStart = std::clamp(
+			spotLightData->cosFalloffStart,
+			spotLightData->cosAngle + kEpsilon,
+			1.0f - kEpsilon);
 
 		// 方向ベクトルの正規化 (元のコードをそのまま移動)
 		float length = std::sqrt(
@@ -1574,6 +1688,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		ImGui::Render();
 #endif
 		dxCommon->PreDraw();
+
+		// Spriteの描画準備。Spriteの描画に共通のグラフィックスコマンドを積む
+		spriteCommon->CommonDrawSettings();
+
 		//RootSignatureを設定。PSOに設定しているけど別途設定が必要
 		commandList->SetGraphicsRootSignature(rootSignature.Get());
 		commandList->SetPipelineState(graphicsPipelineState.Get()); //PSOを設定
@@ -1589,8 +1707,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		commandList->SetGraphicsRootConstantBufferView(1, wvpResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootDescriptorTable(2, useMonsterBall ? textureSrvHandleGPU2 : textureSrvHandleGPU);
 		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(4, cameraResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(5, pointLightResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(6, spotLightResource->GetGPUVirtualAddress());
 		// 球体を描画 (216頂点)
-		//commandList->DrawInstanced(kNumSphereVertices, 1, 0, 0);
+		commandList->DrawInstanced(kNumSphereVertices, 1, 0, 0);
 
 		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
 
@@ -1612,9 +1733,22 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		commandList->SetGraphicsRootConstantBufferView(1, wvpResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
 		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
-
+		commandList->SetGraphicsRootConstantBufferView(4, cameraResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(5, pointLightResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(6, spotLightResource->GetGPUVirtualAddress());
 		// 描画実行
-		commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);
+		//commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);
+
+		// === 3. 地面の描画 ===
+		commandList->IASetVertexBuffers(0, 1, &vertexBufferViewModel);
+		commandList->SetGraphicsRootConstantBufferView(0, groundMaterialResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(1, groundWvpResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU3);
+		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(4, cameraResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(5, pointLightResource->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(6, spotLightResource->GetGPUVirtualAddress());
+		commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);   // コメントを外す
 
 #ifdef USE_IMGUI
 		//実際のcommandListのImGuiの描画コマンドを積む
@@ -1629,6 +1763,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	//入力解放
 	delete input;
+
+	//スプライト共通部の解放
+	delete spriteCommon;
 
 	xAudio2.Reset();
 	SoundUnload(&soundData1);
