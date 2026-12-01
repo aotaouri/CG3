@@ -2,9 +2,10 @@
 #include "SpriteCommon.h"
 #include "DirectXCommon.h"  
 #include "WinApp.h"
+#include "TextureManager.h"
 #include "../math/MyMath.h"
 
-void Sprite::Initialize(SpriteCommon* spriteCommon)
+void Sprite::Initialize(SpriteCommon* spriteCommon, std::string textureFilePath)
 {
 	// 引数で受け取ってメンバ変数に記録する
 	this->spriteCommon = spriteCommon;
@@ -17,6 +18,10 @@ void Sprite::Initialize(SpriteCommon* spriteCommon)
 
 	// 座標変換行列データ作成
 	CreateTransformationMatrixData();
+
+	// ファイルパスからテクスチャ番号を検索して記録しておく
+	textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
+
 }
 
 void Sprite::Update()
@@ -45,7 +50,7 @@ void Sprite::Update()
 
 	// Transform情報を作る(Transform構造体はmain.cpp側にあるので、同じ内容をVector3で持つ)
 	Vector3 scale{ size.x, size.y, 1.0f };
-	Vector3 rotate{ 0.0f, 0.0f, rotation};
+	Vector3 rotate{ 0.0f, 0.0f, rotation };
 	Vector3 translate{ position.x, position.y, 0.0f };
 
 	// TransformからWorldMatrixを作る
@@ -75,12 +80,7 @@ void Sprite::Draw()
 	// 座標変換行列CBufferの場所を設定
 	commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResource->GetGPUVirtualAddress());
 
-	// SRVのDescriptorTableの先頭を設定(0番はImGuiが使っているので、1番目を使う)
-	D3D12_GPU_DESCRIPTOR_HANDLE srvHandle =
-		dxCommon->GetSrvDescriptorHeap()->GetGPUDescriptorHandleForHeapStart();
-	srvHandle.ptr += dxCommon->GetDevice()->GetDescriptorHandleIncrementSize(
-		D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	commandList->SetGraphicsRootDescriptorTable(2, srvHandle);
+	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(textureIndex));
 
 	// 描画!(DrawCall/ドローコール)
 	commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);

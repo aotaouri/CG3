@@ -2,6 +2,7 @@
 #include <d3d12.h>
 #include <wrl.h>
 #include <cstdint>
+#include <string>
 #include "../math/MyMath.h" 
 
 class SpriteCommon;
@@ -36,7 +37,7 @@ public:
 
 
 	// 初期化
-	void Initialize(SpriteCommon* spriteCommon);
+	void Initialize(SpriteCommon* spriteCommon, std::string textureFilePath);
 
 	//更新
 	void Update();
@@ -88,6 +89,9 @@ private:
 	float rotation = 0.0f;
 	// サイズ
 	Vector2 size = { 640.0f, 360.0f };
+
+	// テクスチャ番号
+	uint32_t textureIndex = 0;
 
 };
 

@@ -167,7 +167,7 @@ void DirectXCommon::InitializeDescriptorHeaps()
         };
 
     rtvDescriptorHeap_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2, false);
-    srvDescriptorHeap_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 128, true);
+    srvDescriptorHeap_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kMaxSRVCount, true);
     dsvDescriptorHeap_ = CreateHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
 }
 
@@ -521,3 +521,5 @@ void DirectXCommon::UpdateFixFPS()
     // 現在の時間を記録する
     reference_ = std::chrono::steady_clock::now();
 }
+
+const uint32_t DirectXCommon::kMaxSRVCount = 512;

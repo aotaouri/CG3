@@ -43,6 +43,7 @@ public:
     //テクスチャファイルの読み込み
     static DirectX::ScratchImage LoadTexture(const std::string& filePath);
 
+    static const uint32_t kMaxSRVCount;
 
 
 private:

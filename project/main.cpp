@@ -26,6 +26,7 @@
 #include "engine/base/D3DResourceLeakChecker.h"
 #include "engine/base/SpriteCommon.h"
 #include "engine/base/Sprite.h"
+#include "engine/base/TextureManager.h" 
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"dxguid.lib")
@@ -922,11 +923,19 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	input = new Input();
 	input->Initialize(winApp);
 
+	// テクスチャマネージャの初期化
+	TextureManager::GetInstance()->Initialize(dxCommon);
+
+	// テクスチャの読み込み(スプライトの初期化より前)
+	TextureManager::GetInstance()->LoadTexture("resources/uvChecker.png");
+	TextureManager::GetInstance()->LoadTexture("resources/monsterBall.png");
+	
 	std::vector<Sprite*> sprites;
 	for (uint32_t i = 0; i < 5; ++i) {
 		Sprite* sprite = new Sprite();
-		sprite->Initialize(spriteCommon);
-		// 重ならないように、位置と大きさを変える
+		// 偶数は uvChecker、奇数は monsterBall
+		sprite->Initialize(spriteCommon,
+			(i % 2 == 0) ? "resources/uvChecker.png" : "resources/monsterBall.png");
 		sprite->SetPosition({ 20.0f + i * 240.0f, 100.0f });
 		sprite->SetSize({ 200.0f, 200.0f });
 		sprites.push_back(sprite);
@@ -1742,14 +1751,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
 
-		// === 2. Spriteの描画 ===
+		// 2. Spriteの描画
 		spriteCommon->CommonDrawSettings();
 		for (Sprite* sprite : sprites) {
 			sprite->Draw();
 		}
 
-		// === 3. 3Dモデルの描画 ===
-// モデル用の頂点バッファをセット
+		//3 3Dモデルの描画
+		// モデル用の頂点バッファをセット
 		commandList->IASetVertexBuffers(0, 1, &vertexBufferViewModel);
 
 		// 必要に応じてマテリアルや行列などを設定
@@ -1810,6 +1819,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	ImGui_ImplWin32_Shutdown();
 	ImGui::DestroyContext();
 #endif
+
+	// テクスチャマネージャの終了
+	TextureManager::GetInstance()->Finalize();
 
 	//DirectXの解放
 	delete dxCommon;
