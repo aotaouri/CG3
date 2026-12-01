@@ -939,6 +939,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		sprite->SetPosition({ 20.0f + i * 240.0f, 100.0f });
 		sprite->SetSize({ 200.0f, 200.0f });
 		sprites.push_back(sprite);
+		sprite->SetAnchorPoint({ 0.5f, 0.5f });
+		sprite->SetIsFlipX(true);
+		sprite->SetTextureLeftTop({ 0.0f, 0.0f });
+		sprite->SetTextureSize({ 64.0f, 64.0f });
 	}
 
 	//Textureを読んで転送する

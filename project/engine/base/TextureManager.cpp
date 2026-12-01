@@ -137,3 +137,13 @@ uint32_t TextureManager::GetTextureIndexByFilePath(const std::string& filePath)
 	assert(0);
 	return 0;
 }
+
+const DirectX::TexMetadata& TextureManager::GetMetaData(uint32_t textureIndex)
+{
+	// 範囲外指定違反チェック
+	assert(textureIndex < textureDatas.size());
+
+	// テクスチャデータの参照を取得
+	TextureData& textureData = textureDatas[textureIndex];
+	return textureData.metadata;
+}

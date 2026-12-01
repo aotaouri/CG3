@@ -32,6 +32,9 @@ public:
 	// ファイルパスからテクスチャ番号を取得
 	uint32_t GetTextureIndexByFilePath(const std::string& filePath);
 
+	// メタデータを取得
+	const DirectX::TexMetadata& GetMetaData(uint32_t textureIndex);
+
 private:
 
 	// テクスチャ1枚分のデータ
