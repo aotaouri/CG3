@@ -109,7 +109,7 @@ void Sprite::Draw()
 	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(textureIndex));
 
 	// 描画!(DrawCall/ドローコール)
-	commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
+	//commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
 }
 
 void Sprite::CreateVertexData()

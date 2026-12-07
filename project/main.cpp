@@ -27,6 +27,8 @@
 #include "engine/base/SpriteCommon.h"
 #include "engine/base/Sprite.h"
 #include "engine/base/TextureManager.h" 
+#include "Object3dCommon.h"
+#include "Object3d.h"
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"dxguid.lib")
@@ -895,6 +897,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	spriteCommon = new SpriteCommon;
 	spriteCommon->Initialize(dxCommon);
 
+	Object3dCommon* object3dCommon = nullptr;
+	// 3Dオブジェクト共通部の初期化
+	object3dCommon = new Object3dCommon();
+	object3dCommon->Initialize(dxCommon);
 
 
 	HRESULT hr = S_OK;
@@ -929,7 +935,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// テクスチャの読み込み(スプライトの初期化より前)
 	TextureManager::GetInstance()->LoadTexture("resources/uvChecker.png");
 	TextureManager::GetInstance()->LoadTexture("resources/monsterBall.png");
-	
+
 	std::vector<Sprite*> sprites;
 	for (uint32_t i = 0; i < 5; ++i) {
 		Sprite* sprite = new Sprite();
@@ -944,6 +950,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		sprite->SetTextureLeftTop({ 0.0f, 0.0f });
 		sprite->SetTextureSize({ 64.0f, 64.0f });
 	}
+
+	// 3Dオブジェクトの初期化(最初のシーン)
+	Object3d* object3d = new Object3d();
+	object3d->Initialize();
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
@@ -1732,6 +1742,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 #endif
 		dxCommon->PreDraw();
 
+		object3dCommon->CommonDrawSettings();
+
 		//RootSignatureを設定。PSOに設定しているけど別途設定が必要
 		commandList->SetGraphicsRootSignature(rootSignature.Get());
 		commandList->SetPipelineState(graphicsPipelineState.Get()); //PSOを設定
@@ -1798,6 +1810,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	}
 
+	// 3Dオブジェクトの解放
+	delete object3d;
+
 	//入力解放
 	delete input;
 
@@ -1805,6 +1820,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		delete sprite;
 	}
 	sprites.clear();
+
+	// 3Dオブジェクト共通部の解放
+	delete object3dCommon;
 
 	//スプライト共通部の解放
 	delete spriteCommon;
