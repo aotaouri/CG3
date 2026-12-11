@@ -53,13 +53,6 @@ struct Matrix3x3
 	float m[3][3];
 };
 
-struct Transform
-{
-	Vector3 scale;
-	Vector3 rotate;
-	Vector3 translate;
-};
-
 struct VertexData
 {
 	Vector4 position;
@@ -356,21 +349,6 @@ Microsoft::WRL::ComPtr<ID3D12Resource> CreateBufferResouce(ID3D12Device* device,
 
 	assert(SUCCEEDED(hr));
 	return resource;
-}
-
-Matrix4x4 MakeIdentity4x4() {
-	Matrix4x4 result;
-	for (int i = 0; i < 4; i++) {
-		for (int j = 0; j < 4; j++) {
-			if (i == j) {
-				result.m[i][j] = 1.0f;
-			}
-			else {
-				result.m[i][j] = 0.0f;
-			}
-		}
-	}
-	return result;
 }
 
 
@@ -953,7 +931,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	// 3Dオブジェクトの初期化(最初のシーン)
 	Object3d* object3d = new Object3d();
-	object3d->Initialize();
+	object3d->Initialize(object3dCommon);
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");

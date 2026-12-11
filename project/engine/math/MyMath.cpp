@@ -165,3 +165,14 @@ Matrix4x4 MakeRotateYMatrix(float radian)
 
     return result;
 }
+
+Matrix4x4 MakeIdentity4x4()
+{
+    Matrix4x4 result{};
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            result.m[i][j] = (i == j) ? 1.0f : 0.0f;
+        }
+    }
+    return result;
+}

@@ -12,6 +12,8 @@ Matrix4x4 MakeIdentityMatrix();
 Matrix4x4 MakeRotateXMatrix(float radian);
 Matrix4x4 MakeRotateYMatrix(float radian);
 
+Matrix4x4 MakeIdentity4x4();
+
 struct Vector2
 {
     float x, y;
@@ -61,3 +63,17 @@ namespace {
 		return result;
 	}
 }
+
+// Transform(スケール、回転、平行移動)
+struct Transform
+{
+	Vector3 scale;
+	Vector3 rotate;
+	Vector3 translate;
+};
+
+// 透視投影行列
+Matrix4x4 MakePerspectiveFovMatrix(float fovY, float aspectRatio, float nearClip, float farClip);
+
+// 転置行列
+Matrix4x4 Transpose(const Matrix4x4& m);
