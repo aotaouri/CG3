@@ -7,13 +7,13 @@
 #include <cassert>
 #include <cstring>
 
-void Model::Initialize(ModelCommon* modelCommon)
+void Model::Initialize(ModelCommon* modelCommon, const std::string& directorypath, const std::string& filename)
 {
 	// ModelCommonのポインタを引数からメンバ変数に記録する
 	modelCommon_ = modelCommon;
 
 	// モデル読み込み
-	modelData = LoadObjFile("resources", "plane.obj");
+	modelData = LoadObjFile(directorypath, filename);
 
 	// 頂点データの初期化
 	CreateVertexData();

@@ -30,6 +30,7 @@
 #include "Object3dCommon.h"
 #include "Object3d.h"
 #include "ModelCommon.h"
+#include "ModelManager.h"
 #include "Model.h"
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
@@ -912,6 +913,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// テクスチャマネージャの初期化
 	TextureManager::GetInstance()->Initialize(dxCommon);
 
+	// 3Dモデルマネージャの初期化
+	ModelManager::GetInstance()->Initialize(dxCommon);
+
 	// テクスチャの読み込み(スプライトの初期化より前)
 	TextureManager::GetInstance()->LoadTexture("resources/uvChecker.png");
 	TextureManager::GetInstance()->LoadTexture("resources/monsterBall.png");
@@ -931,19 +935,14 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		sprite->SetTextureSize({ 64.0f, 64.0f });
 	}
 
-	// 3Dモデル共通部の初期化
-	ModelCommon* modelCommon = new ModelCommon();
-	modelCommon->Initialize(dxCommon);
-
-	// 3Dモデルの初期化(TextureManagerの初期化より後に行う)
-	Model* model = new Model();
-	model->Initialize(modelCommon);
+	// .objファイルからモデルを読み込む
+	ModelManager::GetInstance()->LoadModel("plane.obj");
 
 	// 3Dオブジェクトの初期化(最初のシーン)
 	Object3d* object3d = new Object3d();
 	object3d->Initialize(object3dCommon);
-	// 3Dオブジェクトに3Dモデルを結びつける
-	object3d->SetModel(model);
+	// 初期化済みの3Dオブジェクトにモデルを紐づける
+	object3d->SetModel("plane.obj");
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
@@ -1806,12 +1805,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 3Dオブジェクトの解放
 	delete object3d;
 
-	// 3Dモデルの解放
-	delete model;
-
-	// 3Dモデル共通部の解放
-	delete modelCommon;
-
 	//入力解放
 	delete input;
 
@@ -1843,6 +1836,9 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	// テクスチャマネージャの終了
 	TextureManager::GetInstance()->Finalize();
+
+	// 3Dモデルマネージャの終了
+	ModelManager::GetInstance()->Finalize();
 
 	//DirectXの解放
 	delete dxCommon;
