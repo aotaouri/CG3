@@ -29,6 +29,8 @@
 #include "engine/base/TextureManager.h" 
 #include "Object3dCommon.h"
 #include "Object3d.h"
+#include "ModelCommon.h"
+#include "Model.h"
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"dxguid.lib")
@@ -929,9 +931,19 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		sprite->SetTextureSize({ 64.0f, 64.0f });
 	}
 
+	// 3Dモデル共通部の初期化
+	ModelCommon* modelCommon = new ModelCommon();
+	modelCommon->Initialize(dxCommon);
+
+	// 3Dモデルの初期化(TextureManagerの初期化より後に行う)
+	Model* model = new Model();
+	model->Initialize(modelCommon);
+
 	// 3Dオブジェクトの初期化(最初のシーン)
 	Object3d* object3d = new Object3d();
 	object3d->Initialize(object3dCommon);
+	// 3Dオブジェクトに3Dモデルを結びつける
+	object3d->SetModel(model);
 
 	//Textureを読んで転送する
 	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
@@ -1560,6 +1572,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		};
 
 		//ゲームの処理
+		object3d->Update();
 		//transform.rotate.y += 0.03f;
 		Matrix4x4 worldMatrix = MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
 		Matrix4x4 cameraMatrix = MakeAffineMatrix(cameraTransorm.scale, cameraTransorm.rotate, cameraTransorm.translate);
@@ -1722,6 +1735,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		object3dCommon->CommonDrawSettings();
 
+		object3d->Draw();
+
 		//RootSignatureを設定。PSOに設定しているけど別途設定が必要
 		commandList->SetGraphicsRootSignature(rootSignature.Get());
 		commandList->SetPipelineState(graphicsPipelineState.Get()); //PSOを設定
@@ -1790,6 +1805,12 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	// 3Dオブジェクトの解放
 	delete object3d;
+
+	// 3Dモデルの解放
+	delete model;
+
+	// 3Dモデル共通部の解放
+	delete modelCommon;
 
 	//入力解放
 	delete input;
