@@ -24,14 +24,15 @@
 #include "engine/base/WinApp.h"
 #include "engine/base/DirectXCommon.h"
 #include "engine/base/D3DResourceLeakChecker.h"
-#include "engine/base/SpriteCommon.h"
-#include "engine/base/Sprite.h"
+#include "engine/2d/SpriteCommon.h"
+#include "engine/2d/Sprite.h"
 #include "engine/base/TextureManager.h" 
-#include "Object3dCommon.h"
-#include "Object3d.h"
-#include "ModelCommon.h"
-#include "ModelManager.h"
-#include "Model.h"
+#include "engine/3d/Object3dCommon.h"
+#include "engine/3d/Object3d.h"
+#include "engine/3d/ModelCommon.h"
+#include "engine/3d/ModelManager.h"
+#include "engine/3d/Model.h"
+#include "engine/base/SrvManager.h"
 #pragma comment(lib,"d3d12.lib")
 #pragma comment(lib,"dxgi.lib")
 #pragma comment(lib,"dxguid.lib")
@@ -873,10 +874,15 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	dxCommon = new DirectXCommon();
 	dxCommon->Initialize(winApp);
 
+	SrvManager* srvManager = nullptr;
+	srvManager = new SrvManager();
+	srvManager->Initialize(dxCommon);
+
+
 	SpriteCommon* spriteCommon = nullptr;
 	// スプライト共通部の初期化
 	spriteCommon = new SpriteCommon;
-	spriteCommon->Initialize(dxCommon);
+	spriteCommon->Initialize(dxCommon, srvManager);
 
 	Object3dCommon* object3dCommon = nullptr;
 	// 3Dオブジェクト共通部の初期化
@@ -911,7 +917,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	input->Initialize(winApp);
 
 	// テクスチャマネージャの初期化
-	TextureManager::GetInstance()->Initialize(dxCommon);
+	TextureManager::GetInstance()->Initialize(dxCommon, srvManager);
 
 	// 3Dモデルマネージャの初期化
 	ModelManager::GetInstance()->Initialize(dxCommon);
@@ -919,6 +925,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// テクスチャの読み込み(スプライトの初期化より前)
 	TextureManager::GetInstance()->LoadTexture("resources/uvChecker.png");
 	TextureManager::GetInstance()->LoadTexture("resources/monsterBall.png");
+	TextureManager::GetInstance()->LoadTexture("resources/grass.png");
 
 	std::vector<Sprite*> sprites;
 	for (uint32_t i = 0; i < 5; ++i) {
@@ -944,14 +951,13 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 初期化済みの3Dオブジェクトにモデルを紐づける
 	object3d->SetModel("plane.obj");
 
-	//Textureを読んで転送する
-	DirectX::ScratchImage mipImages = LoadTexure("resources/uvChecker.png");
-	//DirectX::ScratchImage mipImages = DirectXCommon::LoadTexture("resources/fence.png");
-	const DirectX::TexMetadata& metadata = mipImages.GetMetadata();
+	
 	ID3D12Device* device = dxCommon->GetDevice();
-	Microsoft::WRL::ComPtr<ID3D12Resource> textureResource = dxCommon->CreateTextureResource(metadata);
-	dxCommon->UploadTextureData(textureResource, mipImages);
 
+	// テクスチャのSRVインデックスを取得
+	const uint32_t uvCheckerSrvIndex = TextureManager::GetInstance()->GetSrvIndex("resources/uvChecker.png");
+	const uint32_t monsterBallSrvIndex = TextureManager::GetInstance()->GetSrvIndex("resources/monsterBall.png");
+	const uint32_t grassSrvIndex = TextureManager::GetInstance()->GetSrvIndex("resources/grass.png");
 
 
 	//Sprite用の頂点リソースを作る
@@ -965,64 +971,6 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	vertexBufferViewSprite.SizeInBytes = sizeof(VertexData) * 6;
 	//1頂点あたりのサイズ
 	vertexBufferViewSprite.StrideInBytes = sizeof(VertexData);
-
-
-	//metaDataを基にSRVの設定
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = metadata.format;
-	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;//2Dテクスチャ
-	srvDesc.Texture2D.MipLevels = UINT(metadata.mipLevels);
-
-	//SRVを作成するDescriptorHeapの場所を決める
-	D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU = dxCommon->GetSrvDescriptorHeap()->GetCPUDescriptorHandleForHeapStart();
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU = dxCommon->GetSrvDescriptorHeap()->GetGPUDescriptorHandleForHeapStart();
-
-	//先頭はImguiが使っているのでその次を使う
-	textureSrvHandleCPU.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-	textureSrvHandleGPU.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-	//SRVの作成
-	device->CreateShaderResourceView(textureResource.Get(), &srvDesc, textureSrvHandleCPU);
-
-	//DescriptorSizeを取得しておく
-	const uint32_t descriptorSizeSRV = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-	//2枚目のTextureを読んで転送する
-	DirectX::ScratchImage mipImage2 = DirectXCommon::LoadTexture("resources/monsterBall.png");
-	const DirectX::TexMetadata& metadata2 = mipImage2.GetMetadata();
-	Microsoft::WRL::ComPtr<ID3D12Resource> textureResource2 = dxCommon->CreateTextureResource(metadata2);
-	dxCommon->UploadTextureData(textureResource2, mipImage2);
-
-	//meataDataを基にSRVの設定
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc2{};
-	srvDesc2.Format = metadata2.format;
-	srvDesc2.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc2.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;//2Dテクスチャ
-	srvDesc2.Texture2D.MipLevels = UINT(metadata2.mipLevels);
-
-	//SRVを作成するDescriptorHeapの場所を決める
-	D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU2 = GetCPUDescriptorHandle(dxCommon->GetSrvDescriptorHeap(), descriptorSizeSRV, 2);
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU2 = GetGPUDescriptorHandle(dxCommon->GetSrvDescriptorHeap(), descriptorSizeSRV, 2);
-
-	//SRVを生成
-	device->CreateShaderResourceView(textureResource2.Get(), &srvDesc2, textureSrvHandleCPU2);
-
-	// 地面テクスチャ
-	DirectX::ScratchImage mipImage3 = DirectXCommon::LoadTexture("resources/grass.png");
-	const DirectX::TexMetadata& metadata3 = mipImage3.GetMetadata();
-	Microsoft::WRL::ComPtr<ID3D12Resource> textureResource3 = dxCommon->CreateTextureResource(metadata3);
-	dxCommon->UploadTextureData(textureResource3, mipImage3);
-
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc3{};
-	srvDesc3.Format = metadata3.format;
-	srvDesc3.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc3.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	srvDesc3.Texture2D.MipLevels = UINT(metadata3.mipLevels);
-
-	D3D12_CPU_DESCRIPTOR_HANDLE textureSrvHandleCPU3 = GetCPUDescriptorHandle(dxCommon->GetSrvDescriptorHeap(), descriptorSizeSRV, 3);
-	D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU3 = GetGPUDescriptorHandle(dxCommon->GetSrvDescriptorHeap(), descriptorSizeSRV, 3);
-	device->CreateShaderResourceView(textureResource3.Get(), &srvDesc3, textureSrvHandleCPU3);
 
 	// 地面用マテリアル
 	Microsoft::WRL::ComPtr<ID3D12Resource> groundMaterialResource = dxCommon->CreateBufferResource(sizeof(Material));
@@ -1732,6 +1680,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 #endif
 		dxCommon->PreDraw();
 
+		srvManager->PreDraw();
+
 		object3dCommon->CommonDrawSettings();
 
 		object3d->Draw();
@@ -1749,7 +1699,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		// マテリアルと3D用の行列(wvp)を設定
 		commandList->SetGraphicsRootConstantBufferView(0, materialResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(1, wvpResource->GetGPUVirtualAddress());
-		commandList->SetGraphicsRootDescriptorTable(2, useMonsterBall ? textureSrvHandleGPU2 : textureSrvHandleGPU);
+		srvManager->SetGraphicsRootDescriptorTable(2, useMonsterBall ? monsterBallSrvIndex : uvCheckerSrvIndex);
 		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(4, cameraResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(5, pointLightResource->GetGPUVirtualAddress());
@@ -1757,7 +1707,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		// 球体を描画 (216頂点)
 		commandList->DrawInstanced(kNumSphereVertices, 1, 0, 0);
 
-		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
+		srvManager->SetGraphicsRootDescriptorTable(2, uvCheckerSrvIndex);
 
 		// 2. Spriteの描画
 		spriteCommon->CommonDrawSettings();
@@ -1772,7 +1722,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		// 必要に応じてマテリアルや行列などを設定
 		commandList->SetGraphicsRootConstantBufferView(0, materialResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(1, wvpResource->GetGPUVirtualAddress());
-		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU);
+		srvManager->SetGraphicsRootDescriptorTable(2, uvCheckerSrvIndex);
 		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(4, cameraResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(5, pointLightResource->GetGPUVirtualAddress());
@@ -1784,7 +1734,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		commandList->IASetVertexBuffers(0, 1, &vertexBufferViewModel);
 		commandList->SetGraphicsRootConstantBufferView(0, groundMaterialResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(1, groundWvpResource->GetGPUVirtualAddress());
-		commandList->SetGraphicsRootDescriptorTable(2, textureSrvHandleGPU3);
+		srvManager->SetGraphicsRootDescriptorTable(2, grassSrvIndex);
 		commandList->SetGraphicsRootConstantBufferView(3, directionalLightResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(4, cameraResource->GetGPUVirtualAddress());
 		commandList->SetGraphicsRootConstantBufferView(5, pointLightResource->GetGPUVirtualAddress());
@@ -1818,6 +1768,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 	//スプライト共通部の解放
 	delete spriteCommon;
+
+	delete srvManager;
 
 	xAudio2.Reset();
 	SoundUnload(&soundData1);

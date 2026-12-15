@@ -1,13 +1,16 @@
 #include "SpriteCommon.h"
-#include "DirectXCommon.h"
+#include "engine/base/DirectXCommon.h"
 #include <cassert>
 #include <dxcapi.h>
+#include "engine/base/SrvManager.h" 
 
-
-void SpriteCommon::Initialize(DirectXCommon* dxCommon)
+void SpriteCommon::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager)
 {
+
 	// 引数で受け取ってメンバ変数に記録する
 	dxCommon_ = dxCommon;
+
+	srvManager_ = srvManager;
 
 	// グラフィックスパイプラインの生成
 	CreateGraphicsPipeline();

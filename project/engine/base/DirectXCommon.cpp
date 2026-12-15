@@ -522,4 +522,22 @@ void DirectXCommon::UpdateFixFPS()
     reference_ = std::chrono::steady_clock::now();
 }
 
+Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> DirectXCommon::CreateDescriptorHeap(
+    D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible)
+{
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptorHeap;
+
+    D3D12_DESCRIPTOR_HEAP_DESC desc{};
+    desc.Type = heapType;
+    desc.NumDescriptors = numDescriptors;
+    desc.Flags = shaderVisible
+        ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE
+        : D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+
+    HRESULT hr = device_->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&descriptorHeap));
+    assert(SUCCEEDED(hr));
+
+    return descriptorHeap;
+}
+
 const uint32_t DirectXCommon::kMaxSRVCount = 512;

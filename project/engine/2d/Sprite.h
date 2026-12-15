@@ -115,7 +115,7 @@ private:
 	bool isFlipY_ = false;
 
 	// テクスチャ番号
-	uint32_t textureIndex = 0;
+	std::string textureFilePath_;
 
 	// テクスチャ左上座標
 	Vector2 textureLeftTop = { 0.0f, 0.0f };

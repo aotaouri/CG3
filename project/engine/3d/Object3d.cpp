@@ -52,7 +52,7 @@ void Object3d::Draw()
 
 	// 3Dモデルが割り当てられていれば描画する
 	if (model) {
-		model->Draw();
+		//model->Draw();
 	}
 }
 

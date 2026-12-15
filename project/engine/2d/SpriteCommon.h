@@ -4,11 +4,13 @@
 
 class DirectXCommon;
 
+class SrvManager;
+
 class SpriteCommon
 {
 public:
 
-	void Initialize(DirectXCommon* dxCommon);
+	void Initialize(DirectXCommon* dxCommon, SrvManager* srvManager);
 
 	// 共通描画設定
 	void CommonDrawSettings();
@@ -24,6 +26,8 @@ private:
 
 	// 借りてくるだけ。new / delete しない(所有者は main)
 	DirectXCommon* dxCommon_ = nullptr;
+
+	SrvManager* srvManager_ = nullptr;
 
 	// ルートシグネチャ
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;

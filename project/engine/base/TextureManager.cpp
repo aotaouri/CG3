@@ -1,12 +1,10 @@
 #include "TextureManager.h"
-#include "DirectXCommon.h"
-#include <algorithm>
-#include <iterator>
+#include "engine/base/DirectXCommon.h"
+#include "engine/base/SrvManager.h"
 #include <cassert>
 #include <Windows.h>
 
 namespace {
-	// string -> wstring(DirectXCommon側に同等の関数があればそちらを使ってよい)
 	std::wstring ToWString(const std::string& str)
 	{
 		if (str.empty()) {
@@ -21,12 +19,8 @@ namespace {
 
 TextureManager* TextureManager::instance = nullptr;
 
-// ImGuiで0番を使用するため、1番から使用
-uint32_t TextureManager::kSRVIndexTop = 1;
-
 TextureManager* TextureManager::GetInstance()
 {
-	// 最初にGetInstance()したときだけnewし、以降は同じインスタンスを返す
 	if (instance == nullptr) {
 		instance = new TextureManager;
 	}
@@ -39,29 +33,24 @@ void TextureManager::Finalize()
 	instance = nullptr;
 }
 
-void TextureManager::Initialize(DirectXCommon* dxCommon)
+void TextureManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager)
 {
 	dxCommon_ = dxCommon;
+	srvManager_ = srvManager;
 
 	// SRVの数と同数
-	textureDatas.reserve(DirectXCommon::kMaxSRVCount);
+	textureDatas.reserve(SrvManager::kMaxSRVCount);
 }
 
 void TextureManager::LoadTexture(const std::string& filePath)
 {
 	// 読み込み済みテクスチャを検索
-	auto it = std::find_if(
-		textureDatas.begin(),
-		textureDatas.end(),
-		[&](TextureData& textureData) { return textureData.filePath == filePath; }
-	);
-	if (it != textureDatas.end()) {
-		// 読み込み済みなら早期return
+	if (textureDatas.contains(filePath)) {
 		return;
 	}
 
 	// テクスチャ枚数上限チェック
-	assert(textureDatas.size() + kSRVIndexTop < DirectXCommon::kMaxSRVCount);
+	assert(srvManager_->CanAllocate());
 
 	// テクスチャファイルを読んでプログラムで扱えるようにする
 	DirectX::ScratchImage image{};
@@ -74,76 +63,40 @@ void TextureManager::LoadTexture(const std::string& filePath)
 	hr = DirectX::GenerateMipMaps(image.GetImages(), image.GetImageCount(), image.GetMetadata(), DirectX::TEX_FILTER_SRGB, 0, mipImages);
 	assert(SUCCEEDED(hr));
 
-	// テクスチャデータを追加
-	textureDatas.resize(textureDatas.size() + 1);
-	// 追加したテクスチャデータの参照を取得する
-	TextureData& textureData = textureDatas.back();
+	// テクスチャデータを追加して書き込む
+	TextureData& textureData = textureDatas[filePath];
 
-	textureData.filePath = filePath;
 	textureData.metadata = mipImages.GetMetadata();
 	textureData.resource = dxCommon_->CreateTextureResource(textureData.metadata);
 
 	// テクスチャデータ転送
 	dxCommon_->UploadTextureData(textureData.resource, mipImages);
 
-	// テクスチャデータの要素数番号からSRVのインデックスを計算する
-	uint32_t srvIndex = static_cast<uint32_t>(textureDatas.size() - 1) + kSRVIndexTop;
+	// SRV確保
+	textureData.srvIndex = srvManager_->Allocate();
+	textureData.srvHandleCPU = srvManager_->GetCPUDescriptorHandle(textureData.srvIndex);
+	textureData.srvHandleGPU = srvManager_->GetGPUDescriptorHandle(textureData.srvIndex);
 
-	// SRVハンドルを取得(SRV用ヒープのkSRVIndexTop番以降をテクスチャマネージャが使う)
-	ID3D12DescriptorHeap* srvHeap = dxCommon_->GetSrvDescriptorHeap();
-	const uint32_t descriptorSize = dxCommon_->GetDevice()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-	textureData.srvHandleCPU = srvHeap->GetCPUDescriptorHandleForHeapStart();
-	textureData.srvHandleCPU.ptr += static_cast<SIZE_T>(descriptorSize) * srvIndex;
-	textureData.srvHandleGPU = srvHeap->GetGPUDescriptorHandleForHeapStart();
-	textureData.srvHandleGPU.ptr += static_cast<UINT64>(descriptorSize) * srvIndex;
-
-	// SRVの設定を行う
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = textureData.metadata.format;
-	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; // 2Dテクスチャ
-	srvDesc.Texture2D.MipLevels = UINT(textureData.metadata.mipLevels);
-
-	// 設定をもとにSRVの生成
-	dxCommon_->GetDevice()->CreateShaderResourceView(textureData.resource.Get(), &srvDesc, textureData.srvHandleCPU);
+	// SRV生成
+	srvManager_->CreateSRVforTexture2D(textureData.srvIndex, textureData.resource.Get(),
+		textureData.metadata.format, UINT(textureData.metadata.mipLevels));
 }
 
-D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(uint32_t textureIndex)
+const DirectX::TexMetadata& TextureManager::GetMetaData(const std::string& filePath)
 {
-	// 範囲外指定違反チェック
-	assert(textureIndex < textureDatas.size());
-
-	// テクスチャデータの参照を取得
-	TextureData& textureData = textureDatas[textureIndex];
-	return textureData.srvHandleGPU;
+	// 読み込み済みか確認(未読み込みなら停止)
+	assert(textureDatas.contains(filePath));
+	return textureDatas[filePath].metadata;
 }
 
-uint32_t TextureManager::GetTextureIndexByFilePath(const std::string& filePath)
+uint32_t TextureManager::GetSrvIndex(const std::string& filePath)
 {
-	// 読み込み済みテクスチャデータを検索
-	auto it = std::find_if(
-		textureDatas.begin(),
-		textureDatas.end(),
-		[&](TextureData& textureData) { return textureData.filePath == filePath; }
-	);
-	if (it != textureDatas.end()) {
-		// 読み込み済みなら要素番号を返す
-		uint32_t textureIndex = static_cast<uint32_t>(std::distance(textureDatas.begin(), it));
-		return textureIndex;
-	}
-
-	// 事前に読み込みをしていない場合は停止させる
-	assert(0);
-	return 0;
+	assert(textureDatas.contains(filePath));
+	return textureDatas[filePath].srvIndex;
 }
 
-const DirectX::TexMetadata& TextureManager::GetMetaData(uint32_t textureIndex)
+D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(const std::string& filePath)
 {
-	// 範囲外指定違反チェック
-	assert(textureIndex < textureDatas.size());
-
-	// テクスチャデータの参照を取得
-	TextureData& textureData = textureDatas[textureIndex];
-	return textureData.metadata;
+	assert(textureDatas.contains(filePath));
+	return textureDatas[filePath].srvHandleGPU;
 }

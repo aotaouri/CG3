@@ -1,8 +1,8 @@
 #include "Sprite.h"
 #include "SpriteCommon.h"
-#include "DirectXCommon.h"  
-#include "WinApp.h"
-#include "TextureManager.h"
+#include "engine/base/DirectXCommon.h"
+#include "engine/base/WinApp.h"
+#include "engine/base/TextureManager.h"
 #include "../math/MyMath.h"
 
 void Sprite::Initialize(SpriteCommon* spriteCommon, std::string textureFilePath)
@@ -20,7 +20,7 @@ void Sprite::Initialize(SpriteCommon* spriteCommon, std::string textureFilePath)
 	CreateTransformationMatrixData();
 
 	// ファイルパスからテクスチャ番号を検索して記録しておく
-	textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
+	textureFilePath_ = textureFilePath;
 
 	// 画像サイズに合わせる
 	AdjustTextureSize();
@@ -46,7 +46,7 @@ void Sprite::Update()
 	}
 
 	const DirectX::TexMetadata& metadata =
-		TextureManager::GetInstance()->GetMetaData(textureIndex);
+		TextureManager::GetInstance()->GetMetaData(textureFilePath_);
 	float tex_left = textureLeftTop.x / metadata.width;
 	float tex_right = (textureLeftTop.x + textureSize.x) / metadata.width;
 	float tex_top = textureLeftTop.y / metadata.height;
@@ -106,7 +106,7 @@ void Sprite::Draw()
 	// 座標変換行列CBufferの場所を設定
 	commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResource->GetGPUVirtualAddress());
 
-	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(textureIndex));
+	commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(textureFilePath_));
 
 	// 描画!(DrawCall/ドローコール)
 	//commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
@@ -172,7 +172,7 @@ void Sprite::AdjustTextureSize()
 {
 	// テクスチャメタデータを取得
 	const DirectX::TexMetadata& metadata =
-		TextureManager::GetInstance()->GetMetaData(textureIndex);
+		TextureManager::GetInstance()->GetMetaData(textureFilePath_);
 
 	textureSize.x = static_cast<float>(metadata.width);
 	textureSize.y = static_cast<float>(metadata.height);

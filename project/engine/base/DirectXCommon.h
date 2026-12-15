@@ -45,6 +45,9 @@ public:
 
     static const uint32_t kMaxSRVCount;
 
+    // デスクリプタヒープの生成
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreateDescriptorHeap(
+        D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible);
 
 private:
     // 初期化のサブ関数群
