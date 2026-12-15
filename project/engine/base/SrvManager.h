@@ -39,6 +39,8 @@ public:
 	// ルートパラメータにSRVのデスクリプタテーブルをセット
 	void SetGraphicsRootDescriptorTable(UINT rootParameterIndex, uint32_t srvIndex);
 
+	// デスクリプタヒープを取得
+	ID3D12DescriptorHeap* GetDescriptorHeap() const { return descriptorHeap.Get(); }
 
 private:
 

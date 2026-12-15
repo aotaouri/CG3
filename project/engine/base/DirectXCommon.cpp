@@ -239,22 +239,6 @@ void DirectXCommon::InitializeDXCCompiler()
 
 void DirectXCommon::InitializeImGui()
 {
-#ifdef USE_IMGUI
-    IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
-    ImGui::StyleColorsDark();
-    ImGui_ImplWin32_Init(winApp_->GetHwnd());
-    ImGui_ImplDX12_Init(
-        device_.Get(),
-        2,
-        DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-        srvDescriptorHeap_.Get(),
-        srvDescriptorHeap_->GetCPUDescriptorHandleForHeapStart(),
-        srvDescriptorHeap_->GetGPUDescriptorHandleForHeapStart()
-    );
-    ImGuiIO& io = ImGui::GetIO();
-    io.Fonts->Build();
-#endif
 }
 
 void DirectXCommon::InitializeFixFPS()

@@ -13,6 +13,7 @@
 #include <dxcapi.h>
 #include <fstream>
 #include <sstream>
+#include "ImGuiManager.h"
 #include <wrl.h>
 #include <xaudio2.h>
 #include <vector>
@@ -42,15 +43,10 @@
 #pragma comment(lib, "dxguid.lib")
 
 
-#ifdef USE_IMGUI
-
-#include "externals/imgui/imgui.h"
-#include "externals/imgui/imgui_impl_dx12.h"
-#include "externals/imgui/imgui_impl_win32.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
 
-#endif
+
 
 struct Matrix3x3
 {
@@ -878,6 +874,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	srvManager = new SrvManager();
 	srvManager->Initialize(dxCommon);
 
+	// ImGuiの初期化（SrvManagerの初期化後に行う）
+	ImGuiManager* imGuiManager = nullptr;
+	imGuiManager = new ImGuiManager();
+	imGuiManager->Initialize(winApp, dxCommon, srvManager);
 
 	SpriteCommon* spriteCommon = nullptr;
 	// スプライト共通部の初期化
@@ -951,7 +951,7 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 	// 初期化済みの3Dオブジェクトにモデルを紐づける
 	object3d->SetModel("plane.obj");
 
-	
+
 	ID3D12Device* device = dxCommon->GetDevice();
 
 	// テクスチャのSRVインデックスを取得
@@ -1604,10 +1604,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 
 		debugCamera.Update(key);
 
+		// ImGui受付開始
+		imGuiManager->Begin();
+
 #ifdef USE_IMGUI
-		ImGui_ImplDX12_NewFrame();
-		ImGui_ImplWin32_NewFrame();
-		ImGui::NewFrame();
 
 		ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f), ImGuiCond_FirstUseEver);
 		ImGui::Begin("Settings");
@@ -1675,9 +1675,10 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			directionalLightData->direction.z /= length;
 		}
 
-		// ImGuiの内部コマンドを生成する (ShowDemoWindow は呼ばない)
-		ImGui::Render();
 #endif
+		// ImGui受付終了（全てのUpdateの最後）
+		imGuiManager->End();
+
 		dxCommon->PreDraw();
 
 		srvManager->PreDraw();
@@ -1741,10 +1742,8 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		commandList->SetGraphicsRootConstantBufferView(6, spotLightResource->GetGPUVirtualAddress());
 		commandList->DrawInstanced(UINT(modelData.vertices.size()), 1, 0, 0);   // コメントを外す
 
-#ifdef USE_IMGUI
-		//実際のcommandListのImGuiの描画コマンドを積む
-		ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
-#endif
+		// ImGui描画（全てのDrawの最後、PostDrawの直前）
+		imGuiManager->Draw();
 
 		dxCommon->PostDraw();
 
@@ -1779,12 +1778,11 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 		directionalLightResource->Unmap(0, nullptr); // Mapを解除
 	}
 
-#ifdef USE_IMGUI
-	//ImGuiの終了処理 (dxCommon を解放する前に行う)
-	ImGui_ImplDX12_Shutdown();
-	ImGui_ImplWin32_Shutdown();
-	ImGui::DestroyContext();
-#endif
+	// ImGuiManagerの終了と解放
+	imGuiManager->Finalize();
+	delete imGuiManager;
+	imGuiManager = nullptr;
+
 
 	// テクスチャマネージャの終了
 	TextureManager::GetInstance()->Finalize();

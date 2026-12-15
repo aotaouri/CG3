@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <chrono>
+#include <iterator>  
 
 #include "externals/DirectXTex/DirectXTex.h" 
 
@@ -48,6 +49,11 @@ public:
     // デスクリプタヒープの生成
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreateDescriptorHeap(
         D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible);
+
+    // public のゲッター群に追加
+    ID3D12CommandQueue* GetCommandQueue() const { return commandQueue_.Get(); }
+    // スワップチェーンリソースの数を取得
+    size_t GetSwapChainResourcesNum() const { return std::size(swapChainResources_); }
 
 private:
     // 初期化のサブ関数群
