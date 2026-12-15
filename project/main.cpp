@@ -1675,6 +1675,17 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR, _In_ int) {
 			directionalLightData->direction.z /= length;
 		}
 
+		// デモウィンドウの表示オン
+		ImGui::ShowDemoWindow();
+
+		// スプライト操作
+		ImGui::Begin("Sprite");
+		Vector2 spritePos = sprites[0]->GetPosition();
+		if (ImGui::DragFloat2("position", &spritePos.x, 1.0f)) {
+			sprites[0]->SetPosition(spritePos);
+		}
+		ImGui::End();
+
 #endif
 		// ImGui受付終了（全てのUpdateの最後）
 		imGuiManager->End();
